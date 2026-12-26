@@ -266,6 +266,8 @@ const explain = q => {
 };
 const answerText = q => q.kind === 'tf' ? (q.a ? '×（誤り）' : '○（正しい）') : q.kind === 'ord' ? '下の順番' : `${KANA[q.a]}　${q.opts[q.a]}`;
 /* 設問のうち、文章・図・表・記述の部分 */
+/* 確認問題の図。0＝答える前（答えは伏せる）、1＝答えた後（答えを描き足す） */
+const qfig = (q, step) => { const f = q.id && QF[q.id]; return f ? `<div class="fig qf">${drawFig(f, step)}${step || f.h ? `<div class="cap">${step ? md(f.c[1]) : f.h}</div>` : ''}</div>` : ''; };
 const stem = q => `${q.tx ? `<p class="tx">${md(q.tx)}</p>` : ''}${q.fig ? `<div class="fig qf">${drawFig(q.fig, 0)}</div>` : ''}${q.tb ? table(q.tb) + '<br>' : ''}${q.st ? `<ul class="st3">${q.st.map((x, i) => `<li><i>${AB[i]}</i>${esc(x)}</li>`).join('')}</ul>` : ''}`;
 let picks = [];
 function quiz() {
@@ -280,8 +282,8 @@ function quiz() {
   const ok = shown && isRight(q, a);
   app.innerHTML = `<div class="top"><button data-a="quit">中断</button>${meter((s.mock ? s.ans.filter(x => x !== null).length : s.i + (shown ? 1 : 0)) / s.qs.length)}<span class="num" id="clock">${s.mock ? '' : `${s.i + 1}／${s.qs.length}`}</span></div>
   <section class="q">${s.note ? `<div class="res ng" style="margin:0 0 16px"><p>${s.note}</p></div>` : ""}<small>${s.mock ? `第${s.i + 1}問` : esc(q.tag || lesson(q.lid).t)}${s.i >= s.n ? '・もう一度' : ''}</small><h2>${md(q.q)}</h2>
-  ${stem(q)}${body}
-  ${shown ? `<div class="res ${ok ? '' : 'ng'}" id="res" aria-live="polite"><h3>${ok ? '○ 正解' : '× 不正解'}</h3>${ok ? '' : `<p>正解：${esc(answerText(q))}</p>`}${explain(q)}</div><br>${btn('next', '', '次へ', 'main')}` : ''}
+  ${stem(q)}${qfig(q, 0)}${body}
+  ${shown ? `<div class="res ${ok ? '' : 'ng'}" id="res" aria-live="polite"><h3>${ok ? '○ 正解' : '× 不正解'}</h3>${ok ? '' : `<p>正解：${esc(answerText(q))}</p>`}${explain(q)}${qfig(q, 1)}</div><br>${btn('next', '', '次へ', 'main')}` : ''}
   ${s.mock ? `<br><div class="two"><button class="btn" data-a="move" data-v="-1" ${s.i ? '' : 'disabled'}>前へ</button>${s.i < s.qs.length - 1 ? `<button class="btn dark" data-a="move" data-v="1">次へ</button>` : `<button class="btn main" data-a="submit">採点する</button>`}</div><h3>問題一覧</h3><div class="pal">${s.qs.map((_, i) => `<button class="num ${s.ans[i] !== null ? 'm1' : ''} ${i === s.i ? 'cur' : ''}" data-a="jump" data-v="${i}">${i + 1}</button>`).join('')}</div><p id="warn" role="status"></p>` : ''}</section>`;
   if (s.mock) tick();
 }
@@ -311,7 +313,7 @@ function result() {
     : bad.length ? '間違えた問題は、今日の復習にも入りました。' : 'すべて一度で正解です。日をあけて、もう一度出します。';
   app.innerHTML = `<section><small>${esc(s.title)}の結果</small><div class="score num">${sc}<i>${s.mock ? '点' : '％'}</i></div><p style="margin-top:14px"><strong>${s.n}問中 ${s.ok}問正解。</strong>${msg}</p>
   ${s.lesson && lesson(s.lesson).q ? btn('endles', s.lesson, `仕上げ：問題集 ${lesson(s.lesson).q} の類題`, 'main') : ''}${s.book ? btn('endgo', 'book', '類題の一覧へ', 'main') : ''}${s.book && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`) : ''}${s.lesson && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`, lesson(s.lesson).q ? '' : 'main') : ''}${btn('endgo', 'home', 'ホームへ戻る', s.lesson || s.book ? '' : 'main')}</section>
-  ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a]) => `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ng"><p>${a === null ? '未解答。' : ''}正解：${esc(answerText(q))}</p>${explain(q)}</div><button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`).join('')}</section>` : ''}`;
+  ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a]) => `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ng"><p>${a === null ? '未解答。' : ''}正解：${esc(answerText(q))}</p>${explain(q)}${qfig(q, 1)}</div><button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`).join('')}</section>` : ''}`;
 }
 act.endles = v => { sess = null; keepSess(); act.bkles(v); };
 act.endgo = v => { sess = null; keepSess(); go(v); };
