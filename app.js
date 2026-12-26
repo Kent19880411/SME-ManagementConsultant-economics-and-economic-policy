@@ -12,7 +12,7 @@ const KANA = 'アイウエオカ', AB = 'abcde';
 const lesson = id => L.find(l => l.id === id), chOf = l => +l.id.split('-')[0];
 
 /* ---------- 学習記録 ----------
-   q: 問題ID → [段階0-5, 次に出す日, 正解数, 誤答数, 更新秒]
+   q: 問題ID → [段階0-5, 次に出す日, 正解数, 誤答数, 更新秒, 直近 1=間違い 2=あいまいな正解 3=自信ありの正解（以前の記録には無い）]
    l: 単元 → 終えた日 / days: 日 → [解いた数, 正解数] / mocks: 模試 / p: 問題集 番号 → [印, 更新秒] */
 const KEY = 'keizai-v1', GAP = [0, 1, 2, 4, 8, 16], W = [0, .5, .75, 1, 1, 1];
 const blank = () => ({ q: {}, l: {}, days: {}, mocks: [], p: {}, goal: null, goalT: 0, rst: 0 });
@@ -95,19 +95,24 @@ function makeABC(l) {
   const set = fiveOf(right);
   return { kind: 'abc', lid: l.id, ids: ix.map(i => l.id + 't' + i), q: `「${l.t}」に関する記述の正誤の組み合わせとして、最も適切なものを選べ。`, st: s.map(x => x[1]), exs: s.map(x => (x[0] ? '正しい。' : '誤り。') + x[2]), opts: set.map(sgn), a: set.indexOf(right) };
 }
-const mark = (id, ok) => {
+/* あいまいな正解は、段階を上げずに同じ間隔でもう一度出す */
+const mark = (id, ok, sure = true) => {
   const t = today(), s = (S.q[id] || [0, t, 0, 0, 0]).slice();
-  if (ok) { if (s[1] <= t) { s[0] = Math.min(5, s[0] + 1); s[1] = t + GAP[s[0]]; } s[2]++; } else { s[0] = 0; s[1] = t; s[3]++; }
-  s[4] = sec(); S.q[id] = s;
+  if (!ok) { s[0] = 0; s[1] = t; s[3]++; }
+  else if (sure) { if (s[1] <= t || !s[0]) { s[0] = Math.min(5, s[0] + 1); s[1] = t + GAP[s[0]]; } s[2]++; }
+  else { if (s[1] <= t) s[1] = t + Math.max(1, GAP[s[0]]); s[2]++; }
+  s[4] = sec(); s[5] = ok ? sure ? 3 : 2 : 1; S.q[id] = s;
 };
-function record(q, ok) {
-  if (q.id) mark(q.id, ok);
-  else if (q.ids) { if (ok) q.ids.forEach(i => mark(i, true)); else q.ids.forEach(i => { if (S.q[i]) { S.q[i] = S.q[i].slice(); S.q[i][1] = today(); S.q[i][4] = sec(); } }); }
+const soon = i => { if (S.q[i]) { S.q[i] = S.q[i].slice(); S.q[i][1] = today(); S.q[i][4] = sec(); } };
+function record(q, ok, sure = true) {
+  if (q.id) mark(q.id, ok, sure);
+  else if (q.ids) q.ids.forEach(i => ok && sure ? mark(i, true) : ok && !(S.q[i] || [0])[0] ? mark(i, true, false) : soon(i));
   const d = (S.days[today()] || [0, 0]).slice(); d[0]++; if (ok) d[1]++; S.days[today()] = d; save();
 }
 const due = () => ALL.filter(i => S.q[i] && S.q[i][1] <= today()).sort((a, b) => S.q[a][0] - S.q[b][0]);
-const weak = () => ALL.filter(i => S.q[i] && S.q[i][3] > 0 && S.q[i][0] < 3).sort((a, b) => S.q[b][3] / (S.q[b][2] + 1) - S.q[a][3] / (S.q[a][2] + 1));
-const mastery = ls => { const a = ls.flatMap(items); return a.length ? a.reduce((n, i) => n + W[(S.q[i] || [0])[0]], 0) / a.length : 0; };
+const weak = () => ALL.filter(i => S.q[i] && (S.q[i][5] === 2 || S.q[i][3] > 0 && S.q[i][0] < 3)).sort((a, b) => S.q[b][3] / (S.q[b][2] + 1) - S.q[a][3] / (S.q[a][2] + 1));
+const power = s => !s ? 0 : s[5] === 2 ? .25 : W[s[0]];
+const mastery = ls => { const a = ls.flatMap(items); return a.length ? a.reduce((n, i) => n + power(S.q[i]), 0) / a.length : 0; };
 const pct = v => Math.round(v * 100);
 
 /* ---------- 図 ---------- */
@@ -166,7 +171,7 @@ function home() {
   ${p.next ? btn('go', 'l-' + p.next.id, `次へ：${esc(p.next.t)}`, open ? '' : 'main') : btn('mock', '', '模試を受ける（25問・60分）', open ? '' : 'main')}
   ${btn('go', 'book', `問題集の類題　${137 - bookLeft().length}／137問`)}
   ${btn('review', '', p.due ? `今日の復習 ${p.due}問` : '今日の復習はありません')}</section>
-  <section><h2>毎日の進め方</h2><ul class="k"><li><b>先に復習</b>、次に新しい単元。単元が終わったら、<b>同じ番号の類題</b>で仕上げます。忘れかけた頃に解き直すと、記憶に残ります。</li><li>棒グラフは、同じ問題に<b>日をあけて3回正解</b>すると満タンです。1回だけなら半分です。</li><li>全章が80％に近づいたら模試へ。模試で7割を超えたら、問題集1〜137に進む合図です。</li></ul></section>`;
+  <section><h2>毎日の進め方</h2><ul class="k"><li><b>先に復習</b>、次に新しい単元。単元が終わったら、<b>同じ番号の類題</b>で仕上げます。忘れかけた頃に解き直すと、記憶に残ります。</li><li>棒グラフは、同じ問題に<b>日をあけて3回、「自信あり」で正解</b>すると満タンです。1回だけなら半分、「あいまい」なら4分の1です。</li><li>全章が80％に近づいたら模試へ。模試で7割を超えたら、問題集1〜137に進む合図です。</li></ul></section>`;
 }
 act.chap = v => { go('learn'); setTimeout(() => document.getElementById('c' + v)?.scrollIntoView(), 30); };
 act.resume = () => { delete sess.note; go('quiz'); };
@@ -201,14 +206,14 @@ act.fig = v => { figStep = +v ? figStep + +v : 0; paintFig(lesson(view().slice(2
 act.lesson = id => { const l = lesson(id), it = items(l).map(make), by = k => it.filter(q => q.kind === k); start(l.t, [...shuffle(by('tf')), ...by('ord'), ...by('mc')], { lesson: id }); };
 
 /* ---------- 問題集1〜137の類題 ---------- */
-const bst = n => { const s = S.q['P' + n]; return !s ? 0 : s[0] === 0 ? 3 : s[0] >= 3 ? 1 : 2; };
+const bst = n => { const s = S.q['P' + n]; return !s ? 0 : s[5] === 2 ? 2 : s[0] === 0 ? 3 : s[0] >= 3 ? 1 : 2; };
 const bookLeft = () => NB.filter(n => !bst(n)), bookNg = () => NB.filter(n => bst(n) === 3);
 function book() {
   const left = bookLeft(), ng = bookNg();
   app.innerHTML = `<div class="top"><button data-a="go" data-v="train">← 練習</button></div><section><h1>問題集1〜137の類題</h1><p class="sub" style="margin-top:8px">お手持ちの問題集と同じ番号、同じ論点、同じ聞き方です。文章と数字は変えてあり、a・b・cの問題は解くたびに文が入れ替わります。</p>
   ${meter((137 - left.length) / 137)}<p><strong>${137 - left.length}／137問を解きました。</strong></p>
   ${left.length ? btn('bknext', left[0], `問題${left[0]}から順に10問`, 'main') : ''}${btn('bkng', '', ng.length ? `間違えたままの${ng.length}問を解き直す` : '間違えたままの問題はありません', left.length ? '' : ng.length ? 'main' : '')}</section>
-  <section style="padding-top:0"><p class="sub">番号を押すと、その番号から章の終わりまで、最大10問を解きます。<br>赤＝間違えたまま　黄＝正解した　青＝日をあけて3回正解</p>
+  <section style="padding-top:0"><p class="sub">番号を押すと、その番号から章の終わりまで、最大10問を解きます。<br>赤＝間違えたまま　黄＝正解した（あいまいも含む）　青＝日をあけて3回、自信ありで正解</p>
   ${CH.slice(1).map(c => `<h3>${c.n}章　${c.t}</h3><div class="pal">${NB.filter(n => +LOF[n].split('-')[0] === c.n).map(n => `<button class="num m${bst(n)}" data-a="bkfrom" data-v="${n}" aria-label="問題${n} ${BOOK[n].t} ${['未', '定着', '正解', '間違い'][bst(n)]}">${n}</button>`).join('')}</div>`).join('')}</section>`;
 }
 const startBook = (t, a) => start(t, a.map(makeBook), { book: true });
@@ -225,7 +230,7 @@ function train() {
   const d = due().length, w = weak().length;
   app.innerHTML = `<section><h1>練習</h1></section><section class="today"><h2>問題集1〜137の類題</h2><p class="sub">試験と同じ形式で、番号順に解けます。${137 - bookLeft().length}／137問が終了。</p>${btn('go', 'book', '類題を解く', 'main')}</section><section>
   <div class="item"><h3>今日の復習</h3><p class="sub">忘れかけた頃の問題と、間違えた問題が自動で並びます。</p>${btn('review', '', d ? `${d}問を復習する` : '今日の分はありません', d ? 'main' : '')}</div>
-  <div class="item"><h3>苦手つぶし</h3><p class="sub">間違えた割合が高い順に出します。</p>${btn('weak', '', w ? `苦手 ${w}問から最大20問` : 'まだ苦手はありません')}</div>
+  <div class="item"><h3>苦手つぶし</h3><p class="sub">間違えた問題と、あいまいだった問題を出します。</p>${btn('weak', '', w ? `苦手 ${w}問から最大20問` : 'まだ苦手はありません')}</div>
   <h3>範囲を選んで練習</h3><div class="chips">${RANGE.map(([k, t]) => `<button data-a="range" data-v="${k}" aria-pressed="${k === range}">${t}</button>`).join('')}</div>
   ${range === 'done' && !Object.keys(S.l).length ? '<p class="sub">まだ終えた単元がないので、全範囲から出します。</p>' : ''}
   <div class="item"><h3>○×ノック</h3><p class="sub">1文ずつ正誤を判断します。本番の土台です。</p>${btn('knock', '', '20問はじめる')}</div>
@@ -269,11 +274,18 @@ const answerText = q => q.kind === 'tf' ? (q.a ? '×（誤り）' : '○（正�
 /* 確認問題の図。0＝答える前（答えは伏せる）、1＝答えた後（答えを描き足す） */
 const qfig = (q, step) => { const f = q.id && QF[q.id]; return f ? `<div class="fig qf">${drawFig(f, step)}${step || f.h ? `<div class="cap">${step ? md(f.c[1]) : f.h}</div>` : ''}</div>` : ''; };
 const stem = q => `${q.tx ? `<p class="tx">${md(q.tx)}</p>` : ''}${q.fig ? `<div class="fig qf">${drawFig(q.fig, 0)}</div>` : ''}${q.tb ? table(q.tb) + '<br>' : ''}${q.st ? `<ul class="st3">${q.st.map((x, i) => `<li><i>${AB[i]}</i>${esc(x)}</li>`).join('')}</ul>` : ''}`;
-let picks = [];
+let picks = [], pick = null;
+/* 答えを選んだ後に押すボタン。間違えて「もう一度」出た問題は記録しないので、自信は聞かない */
+const sureBar = () => `<div class="sure"><p class="sub" id="hint" role="status"></p>${sess.i >= sess.n ? btn('fix', 1, '答える', 'main') : `<div class="two">${btn('fix', 0, 'あいまい')}${btn('fix', 1, '自信あり', 'main')}</div>`}</div>`;
+function syncBar() {
+  const q = sess.qs[sess.i], no = q.kind === 'ord' ? picks.length < q.opts.length : pick === null;
+  app.querySelectorAll('[data-a=fix]').forEach(b => b.disabled = no);
+  $('#hint').textContent = no ? q.kind === 'ord' ? '全部に番号を付けてください' : '答えを選んでください' : `${q.kind === 'tf' ? '○×'[pick] : q.kind === 'ord' ? 'この順番' : KANA[pick]} で答える。${sess.i >= sess.n ? '' : '自信は？'}`;
+}
 function quiz() {
   if (!sess) return go('home');
   if (sess.fin) return result();
-  const s = sess, q = s.qs[s.i], a = s.ans[s.i], shown = a !== null && !s.mock; if (a === null) picks = [];
+  const s = sess, q = s.qs[s.i], a = s.ans[s.i], shown = a !== null && !s.mock; if (a === null) { picks = []; pick = null; } s.sure ||= [];
   const cls = i => s.mock ? (a === i ? 'sel' : '') : !shown ? '' : i === q.a ? 'right' : i === a ? 'wrong' : '';
   let body;
   if (q.kind === 'tf') body = `<div class="tf">${['○', '×'].map((m, i) => `<button class="opt ${cls(i)}" data-a="ans" data-v="${i}" ${shown ? 'disabled' : ''}><i>${m}</i>${i ? '誤り' : '正しい'}</button>`).join('')}</div>`;
@@ -283,16 +295,25 @@ function quiz() {
   app.innerHTML = `<div class="top"><button data-a="quit">中断</button>${meter((s.mock ? s.ans.filter(x => x !== null).length : s.i + (shown ? 1 : 0)) / s.qs.length)}<span class="num" id="clock">${s.mock ? '' : `${s.i + 1}／${s.qs.length}`}</span></div>
   <section class="q">${s.note ? `<div class="res ng" style="margin:0 0 16px"><p>${s.note}</p></div>` : ""}<small>${s.mock ? `第${s.i + 1}問` : esc(q.tag || lesson(q.lid).t)}${s.i >= s.n ? '・もう一度' : ''}</small><h2>${md(q.q)}</h2>
   ${stem(q)}${qfig(q, 0)}${body}
-  ${shown ? `<div class="res ${ok ? '' : 'ng'}" id="res" aria-live="polite"><h3>${ok ? '○ 正解' : '× 不正解'}</h3>${ok ? '' : `<p>正解：${esc(answerText(q))}</p>`}${explain(q)}${qfig(q, 1)}</div><br>${btn('next', '', '次へ', 'main')}` : ''}
-  ${s.mock ? `<br><div class="two"><button class="btn" data-a="move" data-v="-1" ${s.i ? '' : 'disabled'}>前へ</button>${s.i < s.qs.length - 1 ? `<button class="btn dark" data-a="move" data-v="1">次へ</button>` : `<button class="btn main" data-a="submit">採点する</button>`}</div><h3>問題一覧</h3><div class="pal">${s.qs.map((_, i) => `<button class="num ${s.ans[i] !== null ? 'm1' : ''} ${i === s.i ? 'cur' : ''}" data-a="jump" data-v="${i}">${i + 1}</button>`).join('')}</div><p id="warn" role="status"></p>` : ''}</section>`;
-  if (s.mock) tick();
+  ${shown ? `<div class="res ${ok ? '' : 'ng'}" id="res" aria-live="polite"><h3>${ok ? '○ 正解' : '× 不正解'}</h3>${s.i < s.n && typeof s.sure[s.i] === 'boolean' ? `<p class="sub">${s.sure[s.i] ? ok ? '自信あり' : '自信ありで間違い。思い込みがないか、下の理由を確かめてください。' : ok ? 'あいまい。間隔を延ばさず、もう一度出します。' : 'あいまい'}</p>` : ''}${ok ? '' : `<p>正解：${esc(answerText(q))}</p>`}${explain(q)}${qfig(q, 1)}</div><br>${btn('next', '', '次へ', 'main')}` : s.mock ? '' : sureBar()}
+  ${s.mock ? `<button class="btn" data-a="unsure" aria-pressed="${s.sure[s.i] === false}">${s.sure[s.i] === false ? '「あいまい」の印を外す' : '「あいまい」の印を付ける'}</button><br><div class="two"><button class="btn" data-a="move" data-v="-1" ${s.i ? '' : 'disabled'}>前へ</button>${s.i < s.qs.length - 1 ? `<button class="btn dark" data-a="move" data-v="1">次へ</button>` : `<button class="btn main" data-a="submit">採点する</button>`}</div><h3>問題一覧</h3><div class="pal">${s.qs.map((_, i) => `<button class="num ${s.ans[i] !== null ? 'm1' : ''} ${i === s.i ? 'cur' : ''}" data-a="jump" data-v="${i}"${s.sure[i] === false ? ` aria-label="${i + 1} あいまい"` : ''}>${i + 1}${s.sure[i] === false ? '<small>？</small>' : ''}</button>`).join('')}</div><p id="warn" role="status"></p>` : ''}</section>`;
+  if (s.mock) tick(); else if (!shown) syncBar();
 }
-act.ans = v => { const s = sess; s.ans[s.i] = +v; if (!s.mock) settle(); keepSess(); const y = scrollY; quiz(); scrollTo(0, y); if (!s.mock) $('#res')?.scrollIntoView({ block: 'nearest' }); };
-act.pick = v => { v = +v; const n = picks.indexOf(v); if (n >= 0) picks.splice(n); else picks.push(v); const y = scrollY; if (picks.length === sess.qs[sess.i].opts.length) { sess.ans[sess.i] = picks.slice(); settle(); keepSess(); }
-  const keep = picks; const s = sess; if (s.ans[s.i] === null) { quizKeep(keep); } else quiz(); scrollTo(0, y); if (s.ans[s.i] !== null) $('#res')?.scrollIntoView({ block: 'nearest' }); };
+act.ans = v => {
+  const s = sess; v = +v;
+  if (s.mock) { s.ans[s.i] = v; keepSess(); const y = scrollY; quiz(); scrollTo(0, y); return; }
+  pick = v; app.querySelectorAll('[data-a=ans]').forEach((b, i) => { b.classList.toggle('sel', i === v); b.setAttribute('aria-pressed', i === v); }); syncBar();
+};
+act.pick = v => { v = +v; const n = picks.indexOf(v); if (n >= 0) picks.splice(n); else picks.push(v); quizKeep(picks); syncBar(); };
+act.fix = v => {
+  const s = sess, q = s.qs[s.i]; if (s.ans[s.i] !== null) return;
+  s.ans[s.i] = q.kind === 'ord' ? picks.slice() : pick; if (s.i < s.n) s.sure[s.i] = !!+v;
+  settle(); keepSess(); const y = scrollY; quiz(); scrollTo(0, y); $('#res')?.scrollIntoView({ block: 'nearest' });
+};
+act.unsure = () => { const s = sess; s.sure[s.i] = s.sure[s.i] === false ? undefined : false; keepSess(); const y = scrollY; quiz(); scrollTo(0, y); };
 function quizKeep(p) { [...app.querySelectorAll('[data-a=pick]')].forEach((b, i) => { const n = p.indexOf(i); b.classList.toggle('sel', n >= 0); b.querySelector('i').textContent = n >= 0 ? n + 1 : '・'; }); }
 /* 記録するのは最初の1回だけ。間違えたら最後にもう一度出す */
-function settle() { const s = sess, q = s.qs[s.i], ok = isRight(q, s.ans[s.i]); if (s.i < s.n) { record(q, ok); if (ok) s.ok++; } if (!ok) { const again = q.id ? make(q.id) : q; s.qs.push(again); s.ans.push(null); } }
+function settle() { const s = sess, q = s.qs[s.i], ok = isRight(q, s.ans[s.i]); if (s.i < s.n) { record(q, ok, s.sure[s.i]); if (ok) s.ok++; } if (!ok) { const again = q.id ? make(q.id) : q; s.qs.push(again); s.ans.push(null); } }
 act.next = () => { sess.i++; if (sess.i >= sess.qs.length) finish(); else { keepSess(); quiz(); scrollTo(0, 0); } };
 act.move = v => { sess.i += +v; keepSess(); quiz(); scrollTo(0, 0); };
 act.jump = v => { sess.i = +v; keepSess(); quiz(); scrollTo(0, 0); };
@@ -303,17 +324,17 @@ let clock = 0;
 function tick() { clearTimeout(clock); if (!sess?.mock || sess.fin || view() !== 'quiz') return; const r = Math.max(0, Math.round((sess.end - Date.now()) / 1000)), el = $('#clock'); if (el) el.textContent = `残り ${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; if (!r) return finish(); clock = setTimeout(tick, 1000); }
 function finish() {
   const s = sess; warned = false; s.fin = true;
-  if (s.mock) { s.ok = 0; s.qs.forEach((q, i) => { const ok = s.ans[i] !== null && isRight(q, s.ans[i]); if (ok) s.ok++; record(q, ok); }); S.mocks.push({ t: sec(), d: today(), s: s.ok * 4 }); }
+  if (s.mock) { s.ok = 0; s.qs.forEach((q, i) => { const ok = s.ans[i] !== null && isRight(q, s.ans[i]); if (ok) s.ok++; record(q, ok, s.sure?.[i] !== false); }); S.mocks.push({ t: sec(), d: today(), s: s.ok * 4 }); }
   if (s.lesson && !(s.lesson in S.l)) S.l[s.lesson] = today();
   save(); keepSess(); result(); scrollTo(0, 0);
 }
 function result() {
-  const s = sess, sc = s.mock ? s.ok * 4 : pct(s.ok / s.n), nx = (s.lesson && L.slice(L.indexOf(lesson(s.lesson))).find(l => !(l.id in S.l))) || plan().next, bad = s.qs.slice(0, s.n).map((q, i) => [q, s.ans[i]]).filter(([q, a]) => a === null || !isRight(q, a));
+  const s = sess, sc = s.mock ? s.ok * 4 : pct(s.ok / s.n), nx = (s.lesson && L.slice(L.indexOf(lesson(s.lesson))).find(l => !(l.id in S.l))) || plan().next, all = s.qs.slice(0, s.n).map((q, i) => [q, s.ans[i], s.sure?.[i] === false]), miss = ([q, a]) => a === null || !isRight(q, a), ng = all.filter(miss), un = all.filter(x => x[2] && !miss(x)), bad = [...ng, ...un];
   const msg = s.mock ? (sc >= 80 ? '目標達成です。問題集1〜137を解き始めましょう。' : sc >= 70 ? '目標圏内です。間違えた単元を見直せば、問題集に進めます。' : sc >= 60 ? '合格ラインには届いています。あと一歩、苦手な章を固めましょう。' : 'まだ伸びる途中です。下の間違いから、単元に戻って見直しましょう。')
-    : bad.length ? '間違えた問題は、今日の復習にも入りました。' : 'すべて一度で正解です。日をあけて、もう一度出します。';
-  app.innerHTML = `<section><small>${esc(s.title)}の結果</small><div class="score num">${sc}<i>${s.mock ? '点' : '％'}</i></div><p style="margin-top:14px"><strong>${s.n}問中 ${s.ok}問正解。</strong>${msg}</p>
+    : ng.length ? '間違えた問題は、今日の復習にも入りました。' : un.length ? 'すべて一度で正解です。' : 'すべて自信を持って正解できました。日をあけて、もう一度出します。';
+  app.innerHTML = `<section><small>${esc(s.title)}の結果</small><div class="score num">${sc}<i>${s.mock ? '点' : '％'}</i></div><p style="margin-top:14px"><strong>${s.n}問中 ${s.ok}問正解。</strong>${msg}${un.length ? `あいまいな正解は${un.length}問です。` : ''}</p>
   ${s.lesson && lesson(s.lesson).q ? btn('endles', s.lesson, `仕上げ：問題集 ${lesson(s.lesson).q} の類題`, 'main') : ''}${s.book ? btn('endgo', 'book', '類題の一覧へ', 'main') : ''}${s.book && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`) : ''}${s.lesson && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`, lesson(s.lesson).q ? '' : 'main') : ''}${btn('endgo', 'home', 'ホームへ戻る', s.lesson || s.book ? '' : 'main')}</section>
-  ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a]) => `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ng"><p>${a === null ? '未解答。' : ''}正解：${esc(answerText(q))}</p>${explain(q)}${qfig(q, 1)}</div><button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`).join('')}</section>` : ''}`;
+  ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a, u]) => { const x = miss([q, a]); return `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ${x ? 'ng' : ''}"><p>${a === null ? '未解答。' : x ? u ? 'あいまいで間違い。' : '' : 'あいまいな正解。'}正解：${esc(answerText(q))}</p>${explain(q)}${qfig(q, 1)}</div><button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`; }).join('')}</section>` : ''}`;
 }
 act.endles = v => { sess = null; keepSess(); act.bkles(v); };
 act.endgo = v => { sess = null; keepSess(); go(v); };

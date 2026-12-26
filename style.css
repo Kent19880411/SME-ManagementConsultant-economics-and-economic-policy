@@ -95,3 +95,4 @@ textarea{height:90px}details summary{min-height:44px;padding:8px 0;font-weight:7
 .tx{white-space:pre-line;background:var(--pale);padding:14px 16px;line-height:1.9}
 .oex{list-style:none;padding:0;margin:6px 0 0}.oex li{display:grid;grid-template-columns:24px 1fr;padding:5px 0}.oex i{font-style:normal;font-weight:900}
 .qf .cap{padding:4px 16px 12px;min-height:0;font-size:15px}.res .qf{margin:14px -16px -16px}
+.sure{position:sticky;bottom:0;z-index:2;background:var(--bg);margin:4px -16px 0;padding:8px 16px calc(12px + env(safe-area-inset-bottom))}.sure .sub{margin:0 0 6px;text-align:center}.sure .two{grid-template-columns:1fr 1fr}
