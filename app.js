@@ -269,6 +269,21 @@ const explain = q => {
   if (q.kind === 'ord') return `<ol>${q.ord.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
   return `<p>${md(q.ex)}</p>`;
 };
+/* ---------- 用語の意味 ----------
+   問題文・選択肢・解説に出てくる語を拾う。長い語を先に取り、「平均可変費用」の中の「可変費用」などは数えない */
+const TX = GLOSS.flatMap((g, i) => g.a.map(a => [a, i])).sort((x, y) => y[0].length - x[0].length), TMAP = new Map(TX);
+const reTerm = new RegExp('不完全競争|' + TX.map(([a]) => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).map(a => /^[A-Z]+$/.test(a) ? `\\b${a}\\b` : a).join('|'), 'g');
+const hit = s => (String(s).match(reTerm) || []).map(x => TMAP.get(x)).filter(i => i !== undefined);
+/* 多くの単元に出る、ありふれた語ほど後回しにする */
+const LTX = L.map(l => new Set(hit([l.t, l.k, l.one, l.tf, l.mc, l.ch].flat(9).join('\n')))), PLAIN = ['GDP', '国民所得', 'シフト', '需要曲線', '供給曲線', '接線'], RARE = GLOSS.map((g, i) => PLAIN.includes(g.t) ? -.4 : g.t === '総費用' ? 0 : 1 / (1 + LTX.filter(s => s.has(i)).length));
+function termsOf(q) {
+  const p = new Map(), add = (s, w) => new Set(hit([s].flat(9).filter(x => typeof x === 'string').join('\n'))).forEach(i => p.set(i, (p.get(i) || 0) + w));
+  add([q.q, q.tx, q.st], 3); add(q.kind === 'tf' ? '' : q.kind === 'ord' ? q.ord : q.opts[q.a], 2); add(q.opts, 1); add([q.ex, q.exs, q.oex, q.steps], 2);
+  if (!p.size) add([lesson(q.lid).t, q.tag], 1);
+  return [...p].map(([i, w]) => [i, w * (.5 + RARE[i])]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 3).map(([i]) => GLOSS[i]);
+}
+const termBox = (g, open) => `<details class="term"${open ? ' open' : ''}><summary>${esc(g.t)}${open === undefined ? '' : 'とは？'}</summary><p>${esc(g.m)}</p><p class="eg">例：${esc(g.e)}</p></details>`;
+const termList = (q, open) => { const a = termsOf(q); return a.length ? `<div class="terms"><h4>用語の意味</h4>${a.map((g, i) => termBox(g, open && !i)).join('')}</div>` : ''; };
 const answerText = q => q.kind === 'tf' ? (q.a ? '×（誤り）' : '○（正しい）') : q.kind === 'ord' ? '下の順番' : `${KANA[q.a]}　${q.opts[q.a]}`;
 /* 設問のうち、文章・図・表・記述の部分 */
 /* 確認問題の図。0＝答える前（答えは伏せる）、1＝答えた後（答えを描き足す） */
@@ -295,7 +310,7 @@ function quiz() {
   app.innerHTML = `<div class="top"><button data-a="quit">中断</button>${meter((s.mock ? s.ans.filter(x => x !== null).length : s.i + (shown ? 1 : 0)) / s.qs.length)}<span class="num" id="clock">${s.mock ? '' : `${s.i + 1}／${s.qs.length}`}</span></div>
   <section class="q">${s.note ? `<div class="res ng" style="margin:0 0 16px"><p>${s.note}</p></div>` : ""}<small>${s.mock ? `第${s.i + 1}問` : esc(q.tag || lesson(q.lid).t)}${s.i >= s.n ? '・もう一度' : ''}</small><h2>${md(q.q)}</h2>
   ${stem(q)}${qfig(q, 0)}${body}
-  ${shown ? `<div class="res ${ok ? '' : 'ng'}" id="res" aria-live="polite"><h3>${ok ? '○ 正解' : '× 不正解'}</h3>${s.i < s.n && typeof s.sure[s.i] === 'boolean' ? `<p class="sub">${s.sure[s.i] ? ok ? '自信あり' : '自信ありで間違い。思い込みがないか、下の理由を確かめてください。' : ok ? 'あいまい。間隔を延ばさず、もう一度出します。' : 'あいまい'}</p>` : ''}${ok ? '' : `<p>正解：${esc(answerText(q))}</p>`}${explain(q)}${qfig(q, 1)}</div><br>${btn('next', '', '次へ', 'main')}` : s.mock ? '' : sureBar()}
+  ${shown ? `<div class="res ${ok ? '' : 'ng'}" id="res" aria-live="polite"><h3>${ok ? '○ 正解' : '× 不正解'}</h3>${s.i < s.n && typeof s.sure[s.i] === 'boolean' ? `<p class="sub">${s.sure[s.i] ? ok ? '自信あり' : '自信ありで間違い。思い込みがないか、下の理由を確かめてください。' : ok ? 'あいまい。間隔を延ばさず、もう一度出します。' : 'あいまい'}</p>` : ''}${ok ? '' : `<p>正解：${esc(answerText(q))}</p>`}${explain(q)}${qfig(q, 1)}</div>${termList(q, true)}<br>${btn('next', '', '次へ', 'main')}` : s.mock ? '' : sureBar()}
   ${s.mock ? `<button class="btn" data-a="unsure" aria-pressed="${s.sure[s.i] === false}">${s.sure[s.i] === false ? '「あいまい」の印を外す' : '「あいまい」の印を付ける'}</button><br><div class="two"><button class="btn" data-a="move" data-v="-1" ${s.i ? '' : 'disabled'}>前へ</button>${s.i < s.qs.length - 1 ? `<button class="btn dark" data-a="move" data-v="1">次へ</button>` : `<button class="btn main" data-a="submit">採点する</button>`}</div><h3>問題一覧</h3><div class="pal">${s.qs.map((_, i) => `<button class="num ${s.ans[i] !== null ? 'm1' : ''} ${i === s.i ? 'cur' : ''}" data-a="jump" data-v="${i}"${s.sure[i] === false ? ` aria-label="${i + 1} あいまい"` : ''}>${i + 1}${s.sure[i] === false ? '<small>？</small>' : ''}</button>`).join('')}</div><p id="warn" role="status"></p>` : ''}</section>`;
   if (s.mock) tick(); else if (!shown) syncBar();
 }
@@ -334,7 +349,7 @@ function result() {
     : ng.length ? '間違えた問題は、今日の復習にも入りました。' : un.length ? 'すべて一度で正解です。' : 'すべて自信を持って正解できました。日をあけて、もう一度出します。';
   app.innerHTML = `<section><small>${esc(s.title)}の結果</small><div class="score num">${sc}<i>${s.mock ? '点' : '％'}</i></div><p style="margin-top:14px"><strong>${s.n}問中 ${s.ok}問正解。</strong>${msg}${un.length ? `あいまいな正解は${un.length}問です。` : ''}</p>
   ${s.lesson && lesson(s.lesson).q ? btn('endles', s.lesson, `仕上げ：問題集 ${lesson(s.lesson).q} の類題`, 'main') : ''}${s.book ? btn('endgo', 'book', '類題の一覧へ', 'main') : ''}${s.book && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`) : ''}${s.lesson && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`, lesson(s.lesson).q ? '' : 'main') : ''}${btn('endgo', 'home', 'ホームへ戻る', s.lesson || s.book ? '' : 'main')}</section>
-  ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a, u]) => { const x = miss([q, a]); return `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ${x ? 'ng' : ''}"><p>${a === null ? '未解答。' : x ? u ? 'あいまいで間違い。' : '' : 'あいまいな正解。'}正解：${esc(answerText(q))}</p>${explain(q)}${qfig(q, 1)}</div><button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`; }).join('')}</section>` : ''}`;
+  ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a, u]) => { const x = miss([q, a]); return `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ${x ? 'ng' : ''}"><p>${a === null ? '未解答。' : x ? u ? 'あいまいで間違い。' : '' : 'あいまいな正解。'}正解：${esc(answerText(q))}</p>${explain(q)}${qfig(q, 1)}</div>${termList(q, false)}<button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`; }).join('')}</section>` : ''}`;
 }
 act.endles = v => { sess = null; keepSess(); act.bkles(v); };
 act.endgo = v => { sess = null; keepSess(); go(v); };
@@ -342,7 +357,14 @@ act.endgo = v => { sess = null; keepSess(); go(v); };
 /* ---------- 早見表・記録 ---------- */
 function sheet() {
   app.innerHTML = `<section><h1>早見表</h1><p class="sub">単元を終えた後の確認と、直前の見直しに。</p></section>${SHEET.map(s => `<section><h2>${s.t}</h2>${table(s.r, s.h)}</section>`).join('')}
+  <section><h2>用語集</h2><p class="sub">解説に出る用語と同じ説明です。意味を思い出してから開くと、覚えやすくなります。</p><input type="search" id="tq" placeholder="用語をさがす" aria-label="用語をさがす"><div id="tl"></div></section>
   <section><h2>一言まとめ</h2>${CH.map(c => `<details><summary>${c.n ? c.n + '章　' : ''}${c.t}</summary><ul class="k">${L.filter(l => chOf(l) === c.n).map(l => `<li><strong>${esc(l.t)}</strong><br>${esc(l.one)}</li>`).join('')}</ul></details>`).join('')}</section>`;
+  const draw = () => {
+    const k = $('#tq').value.trim().toLowerCase(), a = GLOSS.filter(g => g.a.some(x => x.toLowerCase().includes(k)));
+    $('#tl').innerHTML = k ? a.map(g => termBox(g)).join('') || '<p class="sub">見つかりませんでした。短い言葉でさがしてみてください。</p>'
+      : CH.map(c => { const b = GLOSS.filter(g => g.c === c.n); return `<details><summary>${c.n ? c.n + '章　' : ''}${c.t}（${b.length}語）</summary><div class="terms">${b.map(g => termBox(g)).join('')}</div></details>`; }).join('');
+  };
+  $('#tq').addEventListener('input', draw); draw();
 }
 const MK = ['', '○', '△', '×'];
 function log() {
@@ -374,6 +396,6 @@ function route() {
 }
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ref) push().then(() => { if (view() === 'home') route(); }); });
-window.APP = { make, makeBook, LOF, nums, record, act, makeABC, items, ALL, drawFig, merge, plan, mark, get S() { return S; }, get sess() { return sess; } };
+window.APP = { termsOf, make, makeBook, LOF, nums, record, act, makeABC, items, ALL, drawFig, merge, plan, mark, get S() { return S; }, get sess() { return sess; } };
 route(); connect();
 }

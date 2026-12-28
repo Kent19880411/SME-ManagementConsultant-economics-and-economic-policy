@@ -96,3 +96,5 @@ textarea{height:90px}details summary{min-height:44px;padding:8px 0;font-weight:7
 .oex{list-style:none;padding:0;margin:6px 0 0}.oex li{display:grid;grid-template-columns:24px 1fr;padding:5px 0}.oex i{font-style:normal;font-weight:900}
 .qf .cap{padding:4px 16px 12px;min-height:0;font-size:15px}.res .qf{margin:14px -16px -16px}
 .sure{position:sticky;bottom:0;z-index:2;background:var(--bg);margin:4px -16px 0;padding:8px 16px calc(12px + env(safe-area-inset-bottom))}.sure .sub{margin:0 0 6px;text-align:center}.sure .two{grid-template-columns:1fr 1fr}
+.terms{margin-top:18px;border-top:2px solid var(--ink)}.terms h4{margin:12px 0 0;font-size:15px}.term{border-bottom:1px solid var(--line)}details.term summary{padding:10px 0}.term p{margin:0 0 6px}.term .eg{color:var(--sub);font-size:15px;padding-bottom:8px}
+input[type=search]{width:100%;min-height:48px;padding:8px 12px;margin:10px 0 6px;border:2px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px}
