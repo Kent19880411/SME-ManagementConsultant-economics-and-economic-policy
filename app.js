@@ -13,9 +13,9 @@ const lesson = id => L.find(l => l.id === id), chOf = l => +l.id.split('-')[0];
 
 /* ---------- 学習記録 ----------
    q: 問題ID → [段階0-5, 次に出す日, 正解数, 誤答数, 更新秒, 直近 1=間違い 2=あいまいな正解 3=自信ありの正解（以前の記録には無い）]
-   l: 単元 → 終えた日 / days: 日 → [解いた数, 正解数] / mocks: 模試 / p: 問題集 番号 → [印, 更新秒] */
+   l: 単元 → 終えた日 / days: 日 → [解いた数, 正解数] / mocks: 模試 / p: 問題集 番号 → [印, 更新秒] / rv: [日, その日に「今日の復習」で解いた数] */
 const KEY = 'keizai-v1', GAP = [1, 1, 3, 7, 14, 30], W = [0, .5, .75, 1, 1, 1];
-const blank = () => ({ q: {}, l: {}, days: {}, mocks: [], p: {}, goal: null, goalT: 0, rst: 0 });
+const blank = () => ({ q: {}, l: {}, days: {}, mocks: [], p: {}, goal: null, goalT: 0, rst: 0, rv: [0, 0] });
 let S = blank(), sess = null;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); sess = JSON.parse(localStorage.getItem(KEY + '-s') || 'null'); } catch (e) { }
 const sec = () => Math.floor(Date.now() / 1000);
@@ -31,6 +31,7 @@ const merge = (a, b) => {
   for (const k in b.days) if (!o.days[k] || b.days[k][0] > o.days[k][0]) o.days[k] = b.days[k];
   for (const k in b.p) if (!o.p[k] || b.p[k][1] > o.p[k][1]) o.p[k] = b.p[k];
   o.mocks = [...a.mocks, ...b.mocks.filter(m => !a.mocks.some(x => x.t === m.t))].sort((x, y) => x.t - y.t);
+  const ra = a.rv || [0, 0], rb = b.rv || [0, 0]; o.rv = rb[0] > ra[0] || rb[0] === ra[0] && rb[1] > ra[1] ? rb : ra;
   if ((b.goalT || 0) > (a.goalT || 0)) { o.goal = b.goal; o.goalT = b.goalT; }
   return o;
 };
@@ -109,10 +110,16 @@ function record(q, ok, sure = true) {
   else if (q.ids) q.ids.forEach(i => ok && sure ? mark(i, true) : ok && !(S.q[i] || [0])[0] ? mark(i, true, false) : soon(i));
   const d = (S.days[today()] || [0, 0]).slice(); d[0]++; if (ok) d[1]++; S.days[today()] = d; save();
 }
-/* 運営管理アプリと同じ：今日の復習＝日が来た問題すべて（間違い・あいまいは翌日、自信ありは間隔を延ばす）。苦手＝最後の答えが間違いかあいまい */
+/* 復習の日付は運営管理アプリと同じ（間違い・あいまいは翌日、自信ありは間隔を延ばす）。苦手＝最後の答えが間違いかあいまい。
+   今日の復習は1日 RV 問まで。間違い→あいまい→自信ありの順に出し、入らない分は日付を変えずに残すので、翌日以降に回る */
+const RV = 30, rvLeft = () => Math.max(0, RV - (S.rv?.[0] === today() ? S.rv[1] : 0));
 const need = i => { const s = S.q[i]; return !!s && (s[5] ? s[5] < 3 : !s[0] && s[3] > 0); };
 const byWeak = (a, b) => S.q[b][3] / (S.q[b][2] + 1) - S.q[a][3] / (S.q[a][2] + 1);
-const due = () => ALL.filter(i => S.q[i] && S.q[i][1] <= today()).sort((a, b) => S.q[a][1] - S.q[b][1] || !need(a) - !need(b) || S.q[a][0] - S.q[b][0]);
+const rk = i => !need(i) ? 3 : S.q[i][5] === 2 ? 2 : 1;
+const due = () => ALL.filter(i => S.q[i] && S.q[i][1] <= today()).sort((a, b) => rk(a) - rk(b) || S.q[a][1] - S.q[b][1] || S.q[a][0] - S.q[b][0]);
+const todo = () => due().slice(0, rvLeft());
+const rvText = (n, d) => n ? `今日の復習 ${n}問` : d ? '今日の復習は終わりました' : '今日の復習はありません';
+const rvNote = (n, d) => d > n ? `${n ? `ほかの${d - n}問` : `残りの${d}問`}は、明日以降に回します。` : '';
 const weak = () => ALL.filter(need).sort(byWeak);
 const power = s => !s ? 0 : s[5] === 2 ? .25 : W[s[0]];
 const mastery = ls => { const a = ls.flatMap(items); return a.length ? a.reduce((n, i) => n + power(S.q[i]), 0) / a.length : 0; };
@@ -156,7 +163,7 @@ const goalDay = () => { if (S.goal) return parseDate(S.goal); const g = parseDat
 function plan() {
   const t = today(), done = L.filter(l => l.id in S.l), td = done.filter(l => S.l[l.id] === t).length, left = L.length - done.length + td;
   const days = Math.max(1, goalDay() - t), quota = left ? Math.ceil(left / days) : 0;
-  return { done: done.length, td, quota, next: L.find(l => !(l.id in S.l)), due: due().length, days: goalDay() - t };
+  return { done: done.length, td, quota, next: L.find(l => !(l.id in S.l)), due: todo().length, all: due().length, days: goalDay() - t };
 }
 const act = {};
 app.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act[b.dataset.a](b.dataset.v, b); });
@@ -173,12 +180,12 @@ function home() {
   ${open ? btn('resume', '', '途中の問題を再開する', 'main') : ''}
   ${p.next ? btn('go', 'l-' + p.next.id, `次へ：${esc(p.next.t)}`, open ? '' : 'main') : btn('mock', '', '模試を受ける（25問・60分）', open ? '' : 'main')}
   ${btn('go', 'book', `問題集の類題　${137 - bookLeft().length}／137問`)}
-  ${btn('review', '', p.due ? `今日の復習 ${p.due}問` : '今日の復習はありません')}</section>
-  <section><h2>毎日の進め方</h2><ul class="k"><li><b>先に復習</b>、次に新しい単元。単元が終わったら、<b>同じ番号の類題</b>で仕上げます。忘れかけた頃に解き直すと、記憶に残ります。間違いとあいまいだけを解くときは、練習の「苦手つぶし」です。</li><li>棒グラフは、同じ問題に<b>日をあけて3回、「自信あり」で正解</b>すると満タンです。1回だけなら半分、「あいまい」なら4分の1です。</li><li>全章が80％に近づいたら模試へ。模試で7割を超えたら、問題集1〜137に進む合図です。</li></ul></section>`;
+  ${btn('review', '', rvText(p.due, p.all))}${p.all > p.due ? `<p class="sub" style="margin-top:8px">${rvNote(p.due, p.all)}</p>` : ''}</section>
+  <section><h2>毎日の進め方</h2><ul class="k"><li><b>先に復習</b>（1日30問まで）、次に新しい単元。単元が終わったら、<b>同じ番号の類題</b>で仕上げます。忘れかけた頃に解き直すと、記憶に残ります。間違いとあいまいだけを解くときは、練習の「苦手つぶし」です。</li><li>棒グラフは、同じ問題に<b>日をあけて3回、「自信あり」で正解</b>すると満タンです。1回だけなら半分、「あいまい」なら4分の1です。</li><li>全章が80％に近づいたら模試へ。模試で7割を超えたら、問題集1〜137に進む合図です。</li></ul></section>`;
 }
 act.chap = v => { go('learn'); setTimeout(() => document.getElementById('c' + v)?.scrollIntoView(), 30); };
 act.resume = () => { delete sess.note; go('quiz'); };
-act.review = () => { const d = due(); if (d.length) start('今日の復習', d.slice(0, 30).map(make)); };
+act.review = () => { const d = todo(); if (d.length) start('今日の復習', d.map(make), { rv: true }); };
 
 function learn() {
   app.innerHTML = `<section><h1>学ぶ</h1><p class="sub">上から順番に。1単元は5〜8分ほどです。</p></section>` + CH.map(c => {
@@ -230,9 +237,9 @@ const RANGE = [['done', '学習済み'], ['all', '全範囲'], ['mi', 'ミクロ
 let range = 'done';
 const pool = () => { let a = L.filter(l => range === 'done' ? l.id in S.l : range === 'all' ? chOf(l) > 0 : range === 'mi' ? chOf(l) > 0 && chOf(l) < 6 : range === 'ma' ? chOf(l) > 5 : chOf(l) === +range); return a.length ? a : L.filter(l => chOf(l) > 0); };
 function train() {
-  const d = due().length, w = weak().length;
+  const all = due().length, d = todo().length, w = weak().length;
   app.innerHTML = `<section><h1>練習</h1></section><section class="today"><h2>問題集1〜137の類題</h2><p class="sub">試験と同じ形式で、番号順に解けます。${137 - bookLeft().length}／137問が終了。</p>${btn('go', 'book', '類題を解く', 'main')}</section><section>
-  <div class="item"><h3>今日の復習</h3><p class="sub">忘れかけた頃の問題と、間違えた問題が自動で並びます。</p>${btn('review', '', d ? `${d}問を復習する` : '今日の分はありません', d ? 'main' : '')}</div>
+  <div class="item"><h3>今日の復習</h3><p class="sub">1日${RV}問まで。間違い、あいまい、忘れかけた頃の問題の順に出ます。${rvNote(d, all)}</p>${btn('review', '', d ? `${d}問を復習する` : all ? '今日の分は終わりました' : '今日の分はありません', d ? 'main' : '')}</div>
   <div class="item"><h3>苦手つぶし</h3><p class="sub">間違えた問題と、あいまいだった問題だけを出します。</p>${btn('weak', '', w ? `苦手 ${w}問から最大20問` : 'まだ苦手はありません')}</div>
   <h3>範囲を選んで練習</h3><div class="chips">${RANGE.map(([k, t]) => `<button data-a="range" data-v="${k}" aria-pressed="${k === range}">${t}</button>`).join('')}</div>
   ${range === 'done' && !Object.keys(S.l).length ? '<p class="sub">まだ終えた単元がないので、全範囲から出します。</p>' : ''}
@@ -331,7 +338,7 @@ act.fix = v => {
 act.unsure = () => { const s = sess; s.sure[s.i] = s.sure[s.i] === false ? undefined : false; keepSess(); const y = scrollY; quiz(); scrollTo(0, y); };
 function quizKeep(p) { [...app.querySelectorAll('[data-a=pick]')].forEach((b, i) => { const n = p.indexOf(i); b.classList.toggle('sel', n >= 0); b.querySelector('i').textContent = n >= 0 ? n + 1 : '・'; }); }
 /* 記録するのは最初の1回だけ。間違えたら最後にもう一度出す */
-function settle() { const s = sess, q = s.qs[s.i], ok = isRight(q, s.ans[s.i]); if (s.i < s.n) { record(q, ok, s.sure[s.i]); if (ok) s.ok++; } if (!ok) { const again = q.id ? make(q.id) : q; s.qs.push(again); s.ans.push(null); } }
+function settle() { const s = sess, q = s.qs[s.i], ok = isRight(q, s.ans[s.i]); if (s.i < s.n) { if (s.rv) S.rv = [today(), RV - rvLeft() + 1]; record(q, ok, s.sure[s.i]); if (ok) s.ok++; } if (!ok) { const again = q.id ? make(q.id) : q; s.qs.push(again); s.ans.push(null); } }
 act.next = () => { sess.i++; if (sess.i >= sess.qs.length) finish(); else { keepSess(); quiz(); scrollTo(0, 0); } };
 act.move = v => { sess.i += +v; keepSess(); quiz(); scrollTo(0, 0); };
 act.jump = v => { sess.i = +v; keepSess(); quiz(); scrollTo(0, 0); };
@@ -399,6 +406,6 @@ function route() {
 }
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ref) push().then(() => { if (view() === 'home') route(); }); });
-window.APP = { termsOf, due, weak, record, make, makeBook, LOF, nums, act, makeABC, items, ALL, drawFig, merge, plan, mark, get S() { return S; }, get sess() { return sess; } };
+window.APP = { termsOf, due, todo, weak, record, make, makeBook, LOF, nums, act, makeABC, items, ALL, drawFig, merge, plan, mark, get S() { return S; }, get sess() { return sess; } };
 route(); connect();
 }
