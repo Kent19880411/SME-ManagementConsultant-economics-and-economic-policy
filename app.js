@@ -181,7 +181,7 @@ function home() {
   ${p.next ? btn('go', 'l-' + p.next.id, `次へ：${esc(p.next.t)}`, open ? '' : 'main') : btn('mock', '', '模試を受ける（25問・60分）', open ? '' : 'main')}
   ${btn('go', 'book', `問題集の類題　${137 - bookLeft().length}／137問`)}
   ${btn('review', '', rvText(p.due, p.all))}${p.all > p.due ? `<p class="sub" style="margin-top:8px">${rvNote(p.due, p.all)}</p>` : ''}</section>
-  <section><h2>毎日の進め方</h2><ul class="k"><li><b>先に復習</b>（1日30問まで）、次に新しい単元。単元が終わったら、<b>同じ番号の類題</b>で仕上げます。忘れかけた頃に解き直すと、記憶に残ります。間違いとあいまいだけを解くときは、練習の「苦手つぶし」です。</li><li>棒グラフは、同じ問題に<b>日をあけて3回、「自信あり」で正解</b>すると満タンです。1回だけなら半分、「あいまい」なら4分の1です。</li><li>全章が80％に近づいたら模試へ。模試で7割を超えたら、問題集1〜137に進む合図です。</li></ul></section>`;
+  <section><h2>毎日の進め方</h2><ul class="k"><li><b>先に復習</b>（1日30問まで）、次に新しい単元。単元が終わったら、<b>同じ番号の類題</b>で仕上げます。計算や図は、問題の画面の<b>「手書きメモ」</b>に指で書けます。</li><li>忘れかけた頃に解き直すと、記憶に残ります。間違いとあいまいだけを解くときは、練習の「苦手つぶし」です。</li><li>棒グラフは、同じ問題に<b>日をあけて3回、「自信あり」で正解</b>すると満タンです。1回だけなら半分、「あいまい」なら4分の1です。</li><li>全章が80％に近づいたら模試へ。模試で7割を超えたら、問題集1〜137に進む合図です。</li></ul></section>`;
 }
 act.chap = v => { go('learn'); setTimeout(() => document.getElementById('c' + v)?.scrollIntoView(), 30); };
 act.resume = () => { delete sess.note; go('quiz'); };
@@ -245,7 +245,7 @@ function train() {
   ${range === 'done' && !Object.keys(S.l).length ? '<p class="sub">まだ終えた単元がないので、全範囲から出します。</p>' : ''}
   <div class="item"><h3>○×ノック</h3><p class="sub">1文ずつ正誤を判断します。本番の土台です。</p>${btn('knock', '', '20問はじめる')}</div>
   <div class="item"><h3>本番形式</h3><p class="sub">問題集の類題を中心に、選んだ範囲から出します。</p>${btn('exam', '', '10問はじめる')}</div>
-  <div class="item"><h3>計算ドリル</h3><p class="sub">毎回ちがう数字で出ます。手元に紙を用意してください。</p>${btn('drill', '', '10問はじめる')}<details><summary>型を1つ選んで練習する</summary><div class="chips">${DRILL.map((x, i) => `<button data-a="drill1" data-v="${i}">${x.t}</button>`).join('')}</div></details></div></section>
+  <div class="item"><h3>計算ドリル</h3><p class="sub">毎回ちがう数字で出ます。計算は「手書きメモ」に書けます。</p>${btn('drill', '', '10問はじめる')}<details><summary>型を1つ選んで練習する</summary><div class="chips">${DRILL.map((x, i) => `<button data-a="drill1" data-v="${i}">${x.t}</button>`).join('')}</div></details></div></section>
   <section class="today"><h2>模試（25問・60分・100点）</h2><p class="sub">全12章から、問題集1〜137の類題を中心に出ます。科目の合格ラインは60点、目標は70〜80点です。</p>${btn('mock', '', '模試をはじめる', 'main')}</section>`;
 }
 act.range = v => { range = v; const y = scrollY; train(); scrollTo(0, y); };
@@ -270,7 +270,7 @@ act.mock = () => {
 };
 
 /* ---------- 問題の画面 ---------- */
-function start(title, qs, opt = {}) { if (sess?.mock && !sess.fin) { sess.note = '途中の模試があります。最後の問題で採点すると、ほかの練習を始められます。'; return go('quiz'); } sess = { title, qs, i: 0, ans: qs.map(() => null), n: qs.length, ok: 0, ...opt }; keepSess(); go('quiz'); }
+function start(title, qs, opt = {}) { if (sess?.mock && !sess.fin) { sess.note = '途中の模試があります。最後の問題で採点すると、ほかの練習を始められます。'; return go('quiz'); } MEMO.clear(); sess = { title, qs, i: 0, ans: qs.map(() => null), n: qs.length, ok: 0, ...opt }; keepSess(); go('quiz'); }
 const isRight = (q, a) => q.kind === 'ord' ? a.length === q.ord.length && a.every((x, i) => q.opts[x] === q.ord[i]) : a === q.a;
 const explain = q => {
   if (q.exs) return `<ol type="a">${q.exs.map(x => `<li>${md(x)}</li>`).join('')}</ol>`;
@@ -299,6 +299,14 @@ const answerText = q => q.kind === 'tf' ? (q.a ? '×（誤り）' : '○（正�
 /* 確認問題の図。0＝答える前（答えは伏せる）、1＝答えた後（答えを描き足す） */
 const qfig = (q, step) => { const f = q.id && QF[q.id]; return f ? `<div class="fig qf">${drawFig(f, step)}${step || f.h ? `<div class="cap">${step ? md(f.c[1]) : f.h}</div>` : ''}</div>` : ''; };
 const stem = q => `${q.tx ? `<p class="tx">${md(q.tx)}</p>` : ''}${q.fig ? `<div class="fig qf">${drawFig(q.fig, 0)}</div>` : ''}${q.tb ? table(q.tb) + '<br>' : ''}${q.st ? `<ul class="st3">${q.st.map((x, i) => `<li><i>${AB[i]}</i>${esc(x)}</li>`).join('')}</ul>` : ''}`;
+/* 手書きメモ。問題文は上に、グラフは紙に敷く。線は、いま解いている組の何問目かで覚える */
+const memoLabel = () => MEMO.has(sess.i) ? '手書きメモの続き' : '手書きメモを開く';
+const memoSeen = i => MEMO.has(i) ? btn('memo', i, '自分の手書きメモを見る', 'memo') : '';
+act.memo = v => {
+  const i = +v, q = sess.qs[i], f = q.fig || (q.id && QF[q.id]), opts = q.kind === 'tf' || q.st ? '' : `<ol>${q.opts.map((o, n) => `<li><i>${q.kind === 'ord' ? '・' : KANA[n]}</i>${esc(o)}</li>`).join('')}</ol>`;
+  MEMO.open(i, `<h2>${md(q.q)}</h2>${stem({ ...q, fig: null })}${f && f.h ? `<p class="sub">${f.h}</p>` : ''}${opts}`, f ? drawFig(f, 0) : '', () => { const b = $('#memo-b'); if (b && sess) b.textContent = memoLabel(); });
+  if (sess.mock) tick();
+};
 let picks = [], pick = null;
 /* 答えを選んだ後に押すボタン。間違えて「もう一度」出た問題は記録しないので、自信は聞かない */
 const sureBar = () => `<div class="sure"><p class="sub" id="hint" role="status"></p>${sess.i >= sess.n ? btn('fix', 1, '答える', 'main') : `<div class="two">${btn('fix', 0, 'あいまい')}${btn('fix', 1, '自信あり', 'main')}</div>`}</div>`;
@@ -319,8 +327,8 @@ function quiz() {
   const ok = shown && isRight(q, a);
   app.innerHTML = `<div class="top"><button data-a="quit">中断</button>${meter((s.mock ? s.ans.filter(x => x !== null).length : s.i + (shown ? 1 : 0)) / s.qs.length)}<span class="num" id="clock">${s.mock ? '' : `${s.i + 1}／${s.qs.length}`}</span></div>
   <section class="q">${s.note ? `<div class="res ng" style="margin:0 0 16px"><p>${s.note}</p></div>` : ""}<small>${s.mock ? `第${s.i + 1}問` : esc(q.tag || lesson(q.lid).t)}${s.i >= s.n ? '・もう一度' : ''}</small><h2>${md(q.q)}</h2>
-  ${stem(q)}${qfig(q, 0)}${body}
-  ${shown ? `<div class="res ${ok ? '' : 'ng'}" id="res" aria-live="polite"><h3>${ok ? '○ 正解' : '× 不正解'}</h3>${s.i < s.n && typeof s.sure[s.i] === 'boolean' ? `<p class="sub">${s.sure[s.i] ? ok ? '自信あり' : '自信ありで間違い。思い込みがないか、下の理由を確かめてください。' : ok ? 'あいまい。間隔を延ばさず、もう一度出します。' : 'あいまい'}</p>` : ''}${ok ? '' : `<p>正解：${esc(answerText(q))}</p>`}${explain(q)}${qfig(q, 1)}</div>${termList(q, true)}<br>${btn('next', '', '次へ', 'main')}` : s.mock ? '' : sureBar()}
+  ${stem(q)}${qfig(q, 0)}${shown ? '' : `<button class="btn memo" id="memo-b" data-a="memo" data-v="${s.i}">${memoLabel()}</button>`}${body}
+  ${shown ? `<div class="res ${ok ? '' : 'ng'}" id="res" aria-live="polite"><h3>${ok ? '○ 正解' : '× 不正解'}</h3>${s.i < s.n && typeof s.sure[s.i] === 'boolean' ? `<p class="sub">${s.sure[s.i] ? ok ? '自信あり' : '自信ありで間違い。思い込みがないか、下の理由を確かめてください。' : ok ? 'あいまい。間隔を延ばさず、もう一度出します。' : 'あいまい'}</p>` : ''}${ok ? '' : `<p>正解：${esc(answerText(q))}</p>`}${explain(q)}${qfig(q, 1)}</div>${termList(q, true)}<br>${memoSeen(s.i)}${btn('next', '', '次へ', 'main')}` : s.mock ? '' : sureBar()}
   ${s.mock ? `<button class="btn" data-a="unsure" aria-pressed="${s.sure[s.i] === false}">${s.sure[s.i] === false ? '「あいまい」の印を外す' : '「あいまい」の印を付ける'}</button><br><div class="two"><button class="btn" data-a="move" data-v="-1" ${s.i ? '' : 'disabled'}>前へ</button>${s.i < s.qs.length - 1 ? `<button class="btn dark" data-a="move" data-v="1">次へ</button>` : `<button class="btn main" data-a="submit">採点する</button>`}</div><h3>問題一覧</h3><div class="pal">${s.qs.map((_, i) => `<button class="num ${s.ans[i] !== null ? 'm1' : ''} ${i === s.i ? 'cur' : ''}" data-a="jump" data-v="${i}"${s.sure[i] === false ? ` aria-label="${i + 1} あいまい"` : ''}>${i + 1}${s.sure[i] === false ? '<small>？</small>' : ''}</button>`).join('')}</div><p id="warn" role="status"></p>` : ''}</section>`;
   if (s.mock) tick(); else if (!shown) syncBar();
 }
@@ -346,20 +354,20 @@ act.quit = () => { keepSess(); go('home'); };
 let warned = false;
 act.submit = () => { const n = sess.ans.filter(x => x === null).length; if (n && !warned) { warned = true; $('#warn').textContent = `未解答が${n}問あります。このまま採点するなら、もう一度「採点する」を押してください。`; return; } finish(); };
 let clock = 0;
-function tick() { clearTimeout(clock); if (!sess?.mock || sess.fin || view() !== 'quiz') return; const r = Math.max(0, Math.round((sess.end - Date.now()) / 1000)), el = $('#clock'); if (el) el.textContent = `残り ${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; if (!r) return finish(); clock = setTimeout(tick, 1000); }
+function tick() { clearTimeout(clock); if (!sess?.mock || sess.fin || view() !== 'quiz') return; const r = Math.max(0, Math.round((sess.end - Date.now()) / 1000)), el = $('#clock'); const tx = `残り ${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; if (el) el.textContent = tx; MEMO.clock(tx); if (!r) return finish(); clock = setTimeout(tick, 1000); }
 function finish() {
-  const s = sess; warned = false; s.fin = true;
+  const s = sess; warned = false; s.fin = true; MEMO.close();
   if (s.mock) { s.ok = 0; s.qs.forEach((q, i) => { const ok = s.ans[i] !== null && isRight(q, s.ans[i]); if (ok) s.ok++; record(q, ok, s.sure?.[i] !== false); }); S.mocks.push({ t: sec(), d: today(), s: s.ok * 4 }); }
   if (s.lesson && !(s.lesson in S.l)) S.l[s.lesson] = today();
   save(); keepSess(); result(); scrollTo(0, 0);
 }
 function result() {
-  const s = sess, sc = s.mock ? s.ok * 4 : pct(s.ok / s.n), nx = (s.lesson && L.slice(L.indexOf(lesson(s.lesson))).find(l => !(l.id in S.l))) || plan().next, all = s.qs.slice(0, s.n).map((q, i) => [q, s.ans[i], s.sure?.[i] === false]), miss = ([q, a]) => a === null || !isRight(q, a), ng = all.filter(miss), un = all.filter(x => x[2] && !miss(x)), bad = [...ng, ...un];
+  const s = sess, sc = s.mock ? s.ok * 4 : pct(s.ok / s.n), nx = (s.lesson && L.slice(L.indexOf(lesson(s.lesson))).find(l => !(l.id in S.l))) || plan().next, all = s.qs.slice(0, s.n).map((q, i) => [q, s.ans[i], s.sure?.[i] === false, i]), miss = ([q, a]) => a === null || !isRight(q, a), ng = all.filter(miss), un = all.filter(x => x[2] && !miss(x)), bad = [...ng, ...un];
   const msg = s.mock ? (sc >= 80 ? '目標達成です。問題集1〜137を解き始めましょう。' : sc >= 70 ? '目標圏内です。間違えた単元を見直せば、問題集に進めます。' : sc >= 60 ? '合格ラインには届いています。あと一歩、苦手な章を固めましょう。' : 'まだ伸びる途中です。下の間違いから、単元に戻って見直しましょう。')
     : ng.length ? '間違えた問題は、明日の復習にも出ます。' : un.length ? 'すべて一度で正解です。' : 'すべて自信を持って正解できました。日をあけて、もう一度出します。';
   app.innerHTML = `<section><small>${esc(s.title)}の結果</small><div class="score num">${sc}<i>${s.mock ? '点' : '％'}</i></div><p style="margin-top:14px"><strong>${s.n}問中 ${s.ok}問正解。</strong>${msg}${un.length ? `あいまいな正解は${un.length}問です。` : ''}</p>
   ${s.lesson && lesson(s.lesson).q ? btn('endles', s.lesson, `仕上げ：問題集 ${lesson(s.lesson).q} の類題`, 'main') : ''}${s.book ? btn('endgo', 'book', '類題の一覧へ', 'main') : ''}${s.book && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`) : ''}${s.lesson && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`, lesson(s.lesson).q ? '' : 'main') : ''}${btn('endgo', 'home', 'ホームへ戻る', s.lesson || s.book ? '' : 'main')}</section>
-  ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a, u]) => { const x = miss([q, a]); return `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ${x ? 'ng' : ''}"><p>${a === null ? '未解答。' : x ? u ? 'あいまいで間違い。' : '' : 'あいまいな正解。'}正解：${esc(answerText(q))}</p>${explain(q)}${qfig(q, 1)}</div>${termList(q, false)}<button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`; }).join('')}</section>` : ''}`;
+  ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a, u, i]) => { const x = miss([q, a]); return `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ${x ? 'ng' : ''}"><p>${a === null ? '未解答。' : x ? u ? 'あいまいで間違い。' : '' : 'あいまいな正解。'}正解：${esc(answerText(q))}</p>${explain(q)}${qfig(q, 1)}</div>${termList(q, false)}${memoSeen(i)}<button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`; }).join('')}</section>` : ''}`;
 }
 act.endles = v => { sess = null; keepSess(); act.bkles(v); };
 act.endgo = v => { sess = null; keepSess(); go(v); };
@@ -393,7 +401,7 @@ function log() {
 act.pm = (v, b) => { const m = ((S.p[v] || [0])[0] + 1) % 4; S.p[v] = [m, sec()]; save(); const y = scrollY; log(); scrollTo(0, y); };
 act.exp = () => { const io = $('#io'); io.value = JSON.stringify(S); io.select(); const m = $('#iomsg'); navigator.clipboard?.writeText(io.value).then(() => m.textContent = 'コピーしました。メモなどに貼って保存してください。', () => m.textContent = '枠の中の文字を長押ししてコピーしてください。'); };
 act.imp = () => { try { const o = JSON.parse($('#io').value); if (!o || typeof o.q !== 'object' || typeof o.l !== 'object') throw 0; S = merge(S, Object.assign(blank(), o)); save(); log(); } catch (e) { $('#iomsg').textContent = '読み込めませんでした。書き出した文字を、すべて貼り付けてください。'; } };
-act.reset = (v, b) => { if (b.dataset.v !== 'yes') { b.dataset.v = 'yes'; b.textContent = '本当に消す（元に戻せません）'; b.classList.add('main'); return; } S = blank(); S.rst = sec(); sess = null; keepSess(); save(); log(); scrollTo(0, 0); };
+act.reset = (v, b) => { if (b.dataset.v !== 'yes') { b.dataset.v = 'yes'; b.textContent = '本当に消す（元に戻せません）'; b.classList.add('main'); return; } MEMO.clear(); S = blank(); S.rst = sec(); sess = null; keepSess(); save(); log(); scrollTo(0, 0); };
 
 /* ---------- 切り替え ---------- */
 let prev = '';
