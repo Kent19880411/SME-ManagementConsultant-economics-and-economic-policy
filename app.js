@@ -14,7 +14,7 @@ const lesson = id => L.find(l => l.id === id), chOf = l => +l.id.split('-')[0];
 /* ---------- 学習記録 ----------
    q: 問題ID → [段階0-5, 次に出す日, 正解数, 誤答数, 更新秒, 直近 1=間違い 2=あいまいな正解 3=自信ありの正解（以前の記録には無い）]
    l: 単元 → 終えた日 / days: 日 → [解いた数, 正解数] / mocks: 模試 / p: 問題集 番号 → [印, 更新秒] */
-const KEY = 'keizai-v1', GAP = [0, 1, 2, 4, 8, 16], W = [0, .5, .75, 1, 1, 1];
+const KEY = 'keizai-v1', GAP = [1, 1, 3, 7, 14, 30], W = [0, .5, .75, 1, 1, 1];
 const blank = () => ({ q: {}, l: {}, days: {}, mocks: [], p: {}, goal: null, goalT: 0, rst: 0 });
 let S = blank(), sess = null;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); sess = JSON.parse(localStorage.getItem(KEY + '-s') || 'null'); } catch (e) { }
@@ -98,22 +98,21 @@ function makeABC(l) {
 /* あいまいな正解は、段階を上げずに同じ間隔でもう一度出す */
 const mark = (id, ok, sure = true) => {
   const t = today(), s = (S.q[id] || [0, t, 0, 0, 0]).slice();
-  if (!ok) { s[0] = 0; s[1] = t; s[3]++; }
+  if (!ok) { s[0] = 0; s[1] = t + 1; s[3]++; }
   else if (sure) { if (s[1] <= t || !s[0]) { s[0] = Math.min(5, s[0] + 1); s[1] = t + GAP[s[0]]; } s[2]++; }
   else { if (s[1] <= t) s[1] = t + Math.max(1, GAP[s[0]]); s[2]++; }
   s[4] = sec(); s[5] = ok ? sure ? 3 : 2 : 1; S.q[id] = s;
 };
-const soon = i => { if (S.q[i]) { S.q[i] = S.q[i].slice(); S.q[i][1] = today(); S.q[i][4] = sec(); if (S.q[i][5] !== 1) S.q[i][5] = 2; } };
+const soon = i => { if (S.q[i]) { S.q[i] = S.q[i].slice(); S.q[i][1] = Math.min(S.q[i][1], today() + 1); S.q[i][4] = sec(); if (S.q[i][5] !== 1) S.q[i][5] = 2; } };
 function record(q, ok, sure = true) {
   if (q.id) mark(q.id, ok, sure);
   else if (q.ids) q.ids.forEach(i => ok && sure ? mark(i, true) : ok && !(S.q[i] || [0])[0] ? mark(i, true, false) : soon(i));
   const d = (S.days[today()] || [0, 0]).slice(); d[0]++; if (ok) d[1]++; S.days[today()] = d; save();
 }
-/* 復習に出すのは、最後の答えが間違いかあいまいだった問題だけ。自信ありで正解したら外れ、「覚えたかの確認」に回る */
+/* 運営管理アプリと同じ：今日の復習＝日が来た問題すべて（間違い・あいまいは翌日、自信ありは間隔を延ばす）。苦手＝最後の答えが間違いかあいまい */
 const need = i => { const s = S.q[i]; return !!s && (s[5] ? s[5] < 3 : !s[0] && s[3] > 0); };
 const byWeak = (a, b) => S.q[b][3] / (S.q[b][2] + 1) - S.q[a][3] / (S.q[a][2] + 1);
-const due = () => ALL.filter(i => need(i) && S.q[i][1] <= today()).sort((a, b) => S.q[a][0] - S.q[b][0]);
-const known = () => ALL.filter(i => S.q[i] && !need(i) && S.q[i][1] <= today()).sort((a, b) => S.q[a][1] - S.q[b][1]);
+const due = () => ALL.filter(i => S.q[i] && S.q[i][1] <= today()).sort((a, b) => S.q[a][1] - S.q[b][1] || !need(a) - !need(b) || S.q[a][0] - S.q[b][0]);
 const weak = () => ALL.filter(need).sort(byWeak);
 const power = s => !s ? 0 : s[5] === 2 ? .25 : W[s[0]];
 const mastery = ls => { const a = ls.flatMap(items); return a.length ? a.reduce((n, i) => n + power(S.q[i]), 0) / a.length : 0; };
@@ -175,11 +174,10 @@ function home() {
   ${p.next ? btn('go', 'l-' + p.next.id, `次へ：${esc(p.next.t)}`, open ? '' : 'main') : btn('mock', '', '模試を受ける（25問・60分）', open ? '' : 'main')}
   ${btn('go', 'book', `問題集の類題　${137 - bookLeft().length}／137問`)}
   ${btn('review', '', p.due ? `今日の復習 ${p.due}問` : '今日の復習はありません')}</section>
-  <section><h2>毎日の進め方</h2><ul class="k"><li><b>先に復習</b>、次に新しい単元。単元が終わったら、<b>同じ番号の類題</b>で仕上げます。復習に出るのは、間違いとあいまいだけです。</li><li>棒グラフは、同じ問題に<b>日をあけて3回、「自信あり」で正解</b>すると満タンです。1回だけなら半分、「あいまい」なら4分の1です。2回目からは、練習の「覚えたかの確認」で解けます。</li><li>全章が80％に近づいたら模試へ。模試で7割を超えたら、問題集1〜137に進む合図です。</li></ul></section>`;
+  <section><h2>毎日の進め方</h2><ul class="k"><li><b>先に復習</b>、次に新しい単元。単元が終わったら、<b>同じ番号の類題</b>で仕上げます。忘れかけた頃に解き直すと、記憶に残ります。間違いとあいまいだけを解くときは、練習の「苦手つぶし」です。</li><li>棒グラフは、同じ問題に<b>日をあけて3回、「自信あり」で正解</b>すると満タンです。1回だけなら半分、「あいまい」なら4分の1です。</li><li>全章が80％に近づいたら模試へ。模試で7割を超えたら、問題集1〜137に進む合図です。</li></ul></section>`;
 }
 act.chap = v => { go('learn'); setTimeout(() => document.getElementById('c' + v)?.scrollIntoView(), 30); };
 act.resume = () => { delete sess.note; go('quiz'); };
-act.known = () => { const k = known(); if (k.length) start('覚えたかの確認', k.slice(0, 20).map(make)); };
 act.review = () => { const d = due(); if (d.length) start('今日の復習', d.slice(0, 30).map(make)); };
 
 function learn() {
@@ -232,11 +230,10 @@ const RANGE = [['done', '学習済み'], ['all', '全範囲'], ['mi', 'ミクロ
 let range = 'done';
 const pool = () => { let a = L.filter(l => range === 'done' ? l.id in S.l : range === 'all' ? chOf(l) > 0 : range === 'mi' ? chOf(l) > 0 && chOf(l) < 6 : range === 'ma' ? chOf(l) > 5 : chOf(l) === +range); return a.length ? a : L.filter(l => chOf(l) > 0); };
 function train() {
-  const d = due().length, w = weak().length, k = known().length;
+  const d = due().length, w = weak().length;
   app.innerHTML = `<section><h1>練習</h1></section><section class="today"><h2>問題集1〜137の類題</h2><p class="sub">試験と同じ形式で、番号順に解けます。${137 - bookLeft().length}／137問が終了。</p>${btn('go', 'book', '類題を解く', 'main')}</section><section>
-  <div class="item"><h3>今日の復習</h3><p class="sub">間違えた問題と、あいまいだった問題だけが出ます。自信ありで正解すると外れます。</p>${btn('review', '', d ? `${d}問を復習する` : '今日の分はありません', d ? 'main' : '')}</div>
-  <div class="item"><h3>苦手つぶし</h3><p class="sub">日を待たずに、間違いとあいまいをまとめて解き直します。</p>${btn('weak', '', w ? `苦手 ${w}問から最大20問` : 'まだ苦手はありません')}</div>
-  <div class="item"><h3>覚えたかの確認</h3><p class="sub">自信ありで正解した問題を、日をあけて確かめます。余裕のある日にどうぞ。</p>${btn('known', '', k ? `${k}問${k > 20 ? 'のうち20問' : ''}を確かめる` : '今日の分はありません')}</div>
+  <div class="item"><h3>今日の復習</h3><p class="sub">忘れかけた頃の問題と、間違えた問題が自動で並びます。</p>${btn('review', '', d ? `${d}問を復習する` : '今日の分はありません', d ? 'main' : '')}</div>
+  <div class="item"><h3>苦手つぶし</h3><p class="sub">間違えた問題と、あいまいだった問題だけを出します。</p>${btn('weak', '', w ? `苦手 ${w}問から最大20問` : 'まだ苦手はありません')}</div>
   <h3>範囲を選んで練習</h3><div class="chips">${RANGE.map(([k, t]) => `<button data-a="range" data-v="${k}" aria-pressed="${k === range}">${t}</button>`).join('')}</div>
   ${range === 'done' && !Object.keys(S.l).length ? '<p class="sub">まだ終えた単元がないので、全範囲から出します。</p>' : ''}
   <div class="item"><h3>○×ノック</h3><p class="sub">1文ずつ正誤を判断します。本番の土台です。</p>${btn('knock', '', '20問はじめる')}</div>
@@ -352,7 +349,7 @@ function finish() {
 function result() {
   const s = sess, sc = s.mock ? s.ok * 4 : pct(s.ok / s.n), nx = (s.lesson && L.slice(L.indexOf(lesson(s.lesson))).find(l => !(l.id in S.l))) || plan().next, all = s.qs.slice(0, s.n).map((q, i) => [q, s.ans[i], s.sure?.[i] === false]), miss = ([q, a]) => a === null || !isRight(q, a), ng = all.filter(miss), un = all.filter(x => x[2] && !miss(x)), bad = [...ng, ...un];
   const msg = s.mock ? (sc >= 80 ? '目標達成です。問題集1〜137を解き始めましょう。' : sc >= 70 ? '目標圏内です。間違えた単元を見直せば、問題集に進めます。' : sc >= 60 ? '合格ラインには届いています。あと一歩、苦手な章を固めましょう。' : 'まだ伸びる途中です。下の間違いから、単元に戻って見直しましょう。')
-    : ng.length ? '間違えた問題は、今日の復習にも入りました。' : un.length ? 'すべて一度で正解です。' : 'すべて自信を持って正解できました。';
+    : ng.length ? '間違えた問題は、明日の復習にも出ます。' : un.length ? 'すべて一度で正解です。' : 'すべて自信を持って正解できました。日をあけて、もう一度出します。';
   app.innerHTML = `<section><small>${esc(s.title)}の結果</small><div class="score num">${sc}<i>${s.mock ? '点' : '％'}</i></div><p style="margin-top:14px"><strong>${s.n}問中 ${s.ok}問正解。</strong>${msg}${un.length ? `あいまいな正解は${un.length}問です。` : ''}</p>
   ${s.lesson && lesson(s.lesson).q ? btn('endles', s.lesson, `仕上げ：問題集 ${lesson(s.lesson).q} の類題`, 'main') : ''}${s.book ? btn('endgo', 'book', '類題の一覧へ', 'main') : ''}${s.book && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`) : ''}${s.lesson && nx ? btn('endgo', 'l-' + nx.id, `次の単元：${esc(nx.t)}`, lesson(s.lesson).q ? '' : 'main') : ''}${btn('endgo', 'home', 'ホームへ戻る', s.lesson || s.book ? '' : 'main')}</section>
   ${bad.length ? `<section><h2>見直し</h2>${bad.map(([q, a, u]) => { const x = miss([q, a]); return `<div class="item"><small>${esc(q.tag || lesson(q.lid).t)}</small><p><strong>${md(q.q)}</strong></p>${stem(q)}<div class="res ${x ? 'ng' : ''}"><p>${a === null ? '未解答。' : x ? u ? 'あいまいで間違い。' : '' : 'あいまいな正解。'}正解：${esc(answerText(q))}</p>${explain(q)}${qfig(q, 1)}</div>${termList(q, false)}<button class="link" data-a="endgo" data-v="l-${q.lid}">単元「${esc(lesson(q.lid).t)}」を見直す</button></div>`; }).join('')}</section>` : ''}`;
@@ -402,6 +399,6 @@ function route() {
 }
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ref) push().then(() => { if (view() === 'home') route(); }); });
-window.APP = { termsOf, due, known, weak, record, make, makeBook, LOF, nums, act, makeABC, items, ALL, drawFig, merge, plan, mark, get S() { return S; }, get sess() { return sess; } };
+window.APP = { termsOf, due, weak, record, make, makeBook, LOF, nums, act, makeABC, items, ALL, drawFig, merge, plan, mark, get S() { return S; }, get sess() { return sess; } };
 route(); connect();
 }
